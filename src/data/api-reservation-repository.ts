@@ -25,8 +25,10 @@ export class ApiReservationRepository implements ReservationRepository {
   private readonly fetchImpl: typeof fetch;
   private readonly baseUrl: string;
 
-  constructor({ fetch: fetchImpl = fetch, baseUrl = "" }: ApiReservationRepositoryOptions = {}) {
-    this.fetchImpl = fetchImpl;
+  constructor({ fetch: fetchImpl, baseUrl = "" }: ApiReservationRepositoryOptions = {}) {
+    // Browsers throw "Illegal invocation" when window.fetch is called as a method of
+    // another object, so the default goes through a wrapper that calls the global.
+    this.fetchImpl = fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.baseUrl = baseUrl.replace(/\/$/, "");
   }
 
