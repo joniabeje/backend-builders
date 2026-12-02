@@ -8,6 +8,8 @@ import { getAuthApi } from "./auth.server";
 import { SESSION_COOKIE } from "./cookies.server";
 import { getDb } from "./firestore.server";
 import { ReservationsApi } from "./reservations.server";
+import { ReviewService } from "./review.server";
+import { RoomUsageApi } from "./room-usage.server";
 import { seedDatabase } from "./seed.server";
 import { clearEmulator } from "./testing/emulator";
 
@@ -34,11 +36,13 @@ function cookieHeader(sessionId: string): string {
 
 describe("room usage analytics (#51)", () => {
   let api: ReservationsApi;
+  let review: ReviewService;
 
   beforeEach(async () => {
     await clearEmulator();
     await seedDatabase(getDb(), { reservations: [] });
-    api = new ReservationsApi(getDb(), { reviewer: "Demo Admin" });
+    api = new ReservationsApi(getDb());
+    review = new ReviewService(getDb(), { reviewer: "Demo Admin" });
   });
 
   it("returns bookings and approved hours per room for a seeded month", async () => {
@@ -49,7 +53,7 @@ describe("room usage analytics (#51)", () => {
       startTime: "10:00",
       endTime: "11:00",
     });
-    await api.reviewReservation(first.id, { decision: "approved", feedback: "" });
+    await review.reviewReservation(first.id, { decision: "approved", feedback: "" });
 
     const second = await api.createReservation({
       ...BASE,
@@ -59,7 +63,7 @@ describe("room usage analytics (#51)", () => {
       endTime: "15:00",
       room: "innovation",
     });
-    await api.reviewReservation(second.id, { decision: "approved", feedback: "" });
+    await review.reviewReservation(second.id, { decision: "approved", feedback: "" });
 
     await api.createReservation({
       ...BASE,
@@ -78,12 +82,12 @@ describe("room usage analytics (#51)", () => {
       endTime: "12:00",
       room: "innovation",
     });
-    await api.reviewReservation(rejected.id, {
+    await review.reviewReservation(rejected.id, {
       decision: "rejected",
       feedback: "Conflicts with maintenance.",
     });
 
-    const report = await api.roomUsage("2026-09-01", "2026-09-30");
+    const report = await new RoomUsageApi(getDb()).roomUsage("2026-09-01", "2026-09-30");
     assert.deepEqual(report.byStatus, {
       pending: 1,
       approved: 2,

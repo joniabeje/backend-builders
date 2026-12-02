@@ -6,6 +6,7 @@ import { AuthApi, ForbiddenError, UnauthorizedError } from "./auth.server";
 import { errorResponse } from "./api.server";
 import { getDb } from "./firestore.server";
 import { ReservationsApi } from "./reservations.server";
+import { ReviewService } from "./review.server";
 import { clearEmulator } from "./testing/emulator";
 import { seedDatabase } from "./seed.server";
 
@@ -29,12 +30,14 @@ const VALID: NewReservation = {
 describe("admin-only review (#62)", () => {
   let auth: AuthApi;
   let reservations: ReservationsApi;
+  let review: ReviewService;
 
   beforeEach(async () => {
     await clearEmulator();
     await seedDatabase(getDb(), { reservations: [] });
     auth = new AuthApi(getDb());
     reservations = new ReservationsApi(getDb());
+    review = new ReviewService(getDb());
   });
 
   it("maps missing and non-admin sessions to 401 and 403", async () => {
@@ -53,7 +56,7 @@ describe("admin-only review (#62)", () => {
 
     const admin = await auth.signIn("admin@cea.howard.edu", "admin-demo");
     const { user } = await auth.requireAdmin(admin.session.id);
-    const reviewed = await new ReservationsApi(getDb(), {
+    const reviewed = await new ReviewService(getDb(), {
       reviewer: user.name,
     }).reviewReservation(created.id, input);
 

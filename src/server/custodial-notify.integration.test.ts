@@ -7,6 +7,7 @@ import type { NewReservation } from "@/domain/reservation";
 import { getDb } from "./firestore.server";
 import { NotificationsApi } from "./notifications.server";
 import { ReservationsApi } from "./reservations.server";
+import { ReviewService } from "./review.server";
 import { seedDatabase } from "./seed.server";
 import { clearEmulator } from "./testing/emulator";
 
@@ -29,6 +30,7 @@ const WITH_FOOD: NewReservation = {
 
 describe("custodial notify on approve (#44, #45)", () => {
   let reservations: ReservationsApi;
+  let review: ReviewService;
   let notifications: NotificationsApi;
 
   beforeEach(async () => {
@@ -38,7 +40,8 @@ describe("custodial notify on approve (#44, #45)", () => {
       now: () => new Date("2026-11-17T21:00:00.000Z"),
       delivery: { deliver() {} },
     });
-    reservations = new ReservationsApi(getDb(), {
+    reservations = new ReservationsApi(getDb());
+    review = new ReviewService(getDb(), {
       reviewer: "Demo Admin",
       notifications,
     });
@@ -46,7 +49,7 @@ describe("custodial notify on approve (#44, #45)", () => {
 
   it("creates one setup and one cleanup notification for food", async () => {
     const created = await reservations.createReservation(WITH_FOOD);
-    await reservations.reviewReservation(created.id, {
+    await review.reviewReservation(created.id, {
       decision: "approved",
       feedback: "Approved with catering.",
     });
@@ -83,7 +86,7 @@ describe("custodial notify on approve (#44, #45)", () => {
       room: "lkd-aud",
       date: "2026-10-16",
     });
-    await reservations.reviewReservation(created.id, {
+    await review.reviewReservation(created.id, {
       decision: "approved",
       feedback: "",
     });
@@ -108,7 +111,7 @@ describe("custodial notify on approve (#44, #45)", () => {
       hasFood: false,
       attendance: 20,
     });
-    await reservations.reviewReservation(plain.id, { decision: "approved", feedback: "" });
+    await review.reviewReservation(plain.id, { decision: "approved", feedback: "" });
     assert.equal((await notifications.listByService("custodial")).length, 0);
 
     const withFood = await reservations.createReservation({
@@ -116,7 +119,7 @@ describe("custodial notify on approve (#44, #45)", () => {
       title: "Needs changes first",
       date: "2026-10-17",
     });
-    await reservations.reviewReservation(withFood.id, {
+    await review.reviewReservation(withFood.id, {
       decision: "needs-changes",
       feedback: "Confirm catering count.",
     });
@@ -125,8 +128,8 @@ describe("custodial notify on approve (#44, #45)", () => {
 
   it("stays at one setup and one cleanup if the request is approved again", async () => {
     const created = await reservations.createReservation(WITH_FOOD);
-    await reservations.reviewReservation(created.id, { decision: "approved", feedback: "" });
-    await reservations.reviewReservation(created.id, {
+    await review.reviewReservation(created.id, { decision: "approved", feedback: "" });
+    await review.reviewReservation(created.id, {
       decision: "approved",
       feedback: "Re-confirmed.",
     });

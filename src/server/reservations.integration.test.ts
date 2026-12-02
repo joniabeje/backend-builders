@@ -10,6 +10,8 @@ import { ReviewFeedbackError } from "@/domain/review-decision";
 import { ROOMS } from "@/lib/rooms";
 import { getDb } from "./firestore.server";
 import { ReservationsApi } from "./reservations.server";
+import { ReviewService } from "./review.server";
+import { RoomsApi } from "./rooms.server";
 import { seedDatabase } from "./seed.server";
 import { clearEmulator } from "./testing/emulator";
 
@@ -32,15 +34,17 @@ const VALID: NewReservation = {
 
 describe("ReservationsApi", () => {
   let api: ReservationsApi;
+  let review: ReviewService;
 
   beforeEach(async () => {
     await clearEmulator();
     await seedDatabase(getDb(), { reservations: [] });
     api = new ReservationsApi(getDb());
+    review = new ReviewService(getDb());
   });
 
   it("lists the seeded CEA rooms", async () => {
-    const rooms = await api.listRooms();
+    const rooms = await new RoomsApi(getDb()).listRooms();
     assert.equal(rooms.length, ROOMS.length);
     assert.ok(rooms.some((room) => room.id === "seminar-201" && room.capacity === 25));
   });
@@ -141,7 +145,7 @@ describe("ReservationsApi", () => {
 
   it("patches a review decision and writes history", async () => {
     const created = await api.createReservation(VALID);
-    const reviewed = await api.reviewReservation(created.id, {
+    const reviewed = await review.reviewReservation(created.id, {
       decision: "approved",
       feedback: "",
     });
@@ -160,7 +164,7 @@ describe("ReservationsApi", () => {
   it("requires feedback when rejecting", async () => {
     const created = await api.createReservation(VALID);
     await assert.rejects(
-      () => api.reviewReservation(created.id, { decision: "rejected", feedback: "short" }),
+      () => review.reviewReservation(created.id, { decision: "rejected", feedback: "short" }),
       ReviewFeedbackError,
     );
   });
@@ -168,7 +172,7 @@ describe("ReservationsApi", () => {
   it("returns not found for unknown ids", async () => {
     await assert.rejects(() => api.getReservation("REQ-9999"), ReservationNotFoundError);
     await assert.rejects(
-      () => api.reviewReservation("REQ-9999", { decision: "approved", feedback: "" }),
+      () => review.reviewReservation("REQ-9999", { decision: "approved", feedback: "" }),
       ReservationNotFoundError,
     );
   });
