@@ -9,7 +9,9 @@ import {
 } from "@/data/reservation-repository";
 import type { EventRequest, NewReservation } from "@/domain/reservation";
 import {
+  missingRequiredFields,
   validateReservation,
+  type ValidationIssue,
   type ReservationForm,
   type RoomCapacity,
 } from "@/domain/reservation-validation";
@@ -172,9 +174,21 @@ export class ReservationsApi {
     const form = toValidationForm(input);
     const validation = validateReservation(form, toRoomCapacities(rooms), []);
     if (!validation.canSubmit) {
-      throw new ReservationValidationError(
-        validation.issues.filter((issue) => issue.severity === "error"),
-      );
+      const missing = missingRequiredFields(form);
+      // The form disables submit while fields are empty; an API caller gets the names.
+      const requiredIssue: ValidationIssue[] = missing.length
+        ? [
+            {
+              code: "required-missing",
+              severity: "error",
+              message: `Fill in the required fields: ${missing.join(", ")}.`,
+            },
+          ]
+        : [];
+      throw new ReservationValidationError([
+        ...requiredIssue,
+        ...validation.issues.filter((issue) => issue.severity === "error"),
+      ]);
     }
 
     const slot = {
