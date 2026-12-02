@@ -45,6 +45,7 @@ export type IssueSeverity = "error" | "warn";
 
 export type IssueCode =
   | "advisor-approval-missing"
+  | "required-missing"
   | "advisor-email-invalid"
   | "attendance-invalid"
   | "attendance-min"
@@ -136,7 +137,12 @@ export function parseAttendance(value: string): number | null {
 }
 
 function hasRequiredFields(form: ReservationForm): boolean {
-  return REQUIRED_FIELDS.every((field) => form[field].trim() !== "");
+  return missingRequiredFields(form).length === 0;
+}
+
+/** Names of the required fields that are still empty, in form order. */
+export function missingRequiredFields(form: ReservationForm): string[] {
+  return REQUIRED_FIELDS.filter((field) => form[field].trim() === "");
 }
 
 /**

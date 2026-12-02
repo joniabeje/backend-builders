@@ -179,3 +179,27 @@ describe("ApiReservationRepository", () => {
     assert.equal(url, "http://127.0.0.1:4173/api/reservations");
   });
 });
+
+describe("ApiReservationRepository default fetch", () => {
+  it("calls the global fetch unbound, as browsers require", async () => {
+    const original = globalThis.fetch;
+    const seenThis: unknown[] = [];
+    // Mimics the browser: window.fetch throws "Illegal invocation" when called with
+    // any receiver other than the global object.
+    globalThis.fetch = function (this: unknown) {
+      seenThis.push(this);
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
+      return Promise.resolve(new Response(JSON.stringify([SAMPLE]), { status: 200 }));
+    } as typeof fetch;
+    try {
+      const repository = new ApiReservationRepository();
+      const list = await repository.list();
+      assert.equal(list.length, 1);
+      assert.equal(seenThis.length, 1);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
