@@ -375,3 +375,20 @@ describe("validateReservation required features", () => {
     assert.deepEqual(validateReservation(form, WITH_FEATURES).issues, []);
   });
 });
+
+describe("missingRequiredFields", () => {
+  it("names each empty required field in form order", async () => {
+    const { missingRequiredFields } = await import("./reservation-validation");
+    const form = { ...EMPTY_FORM, title: "Sync", room: "seminar-201" };
+    assert.deepEqual(missingRequiredFields(form), [
+      "organization",
+      "advisor",
+      "advisorEmail",
+      "date",
+      "startTime",
+      "endTime",
+      "attendance",
+      "purpose",
+    ]);
+  });
+});
