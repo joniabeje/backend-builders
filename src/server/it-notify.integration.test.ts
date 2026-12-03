@@ -5,6 +5,7 @@ import type { NewReservation } from "@/domain/reservation";
 import { getDb } from "./firestore.server";
 import { NotificationsApi } from "./notifications.server";
 import { ReservationsApi } from "./reservations.server";
+import { ReviewService } from "./review.server";
 import { seedDatabase } from "./seed.server";
 import { clearEmulator } from "./testing/emulator";
 
@@ -27,6 +28,7 @@ const WITH_IT: NewReservation = {
 
 describe("IT notify on approve (#42, #43)", () => {
   let reservations: ReservationsApi;
+  let review: ReviewService;
   let notifications: NotificationsApi;
 
   beforeEach(async () => {
@@ -36,7 +38,8 @@ describe("IT notify on approve (#42, #43)", () => {
       now: () => new Date("2026-11-17T21:00:00.000Z"),
       delivery: { deliver() {} },
     });
-    reservations = new ReservationsApi(getDb(), {
+    reservations = new ReservationsApi(getDb());
+    review = new ReviewService(getDb(), {
       reviewer: "Demo Admin",
       notifications,
     });
@@ -44,7 +47,7 @@ describe("IT notify on approve (#42, #43)", () => {
 
   it("creates one IT notification with date, time, room, and equipment", async () => {
     const created = await reservations.createReservation(WITH_IT);
-    await reservations.reviewReservation(created.id, {
+    await review.reviewReservation(created.id, {
       decision: "approved",
       feedback: "Approved with AV.",
     });
@@ -61,7 +64,7 @@ describe("IT notify on approve (#42, #43)", () => {
 
   it("does not notify when itNeeds is false or the decision is not approve", async () => {
     const plain = await reservations.createReservation({ ...WITH_IT, itNeeds: false });
-    await reservations.reviewReservation(plain.id, { decision: "approved", feedback: "" });
+    await review.reviewReservation(plain.id, { decision: "approved", feedback: "" });
     assert.equal((await notifications.listByService("it")).length, 0);
 
     const withIt = await reservations.createReservation({
@@ -69,7 +72,7 @@ describe("IT notify on approve (#42, #43)", () => {
       title: "Needs changes first",
       date: "2026-10-16",
     });
-    await reservations.reviewReservation(withIt.id, {
+    await review.reviewReservation(withIt.id, {
       decision: "needs-changes",
       feedback: "Please confirm AV list.",
     });
@@ -78,8 +81,8 @@ describe("IT notify on approve (#42, #43)", () => {
 
   it("stays at one IT notification if the request is approved again", async () => {
     const created = await reservations.createReservation(WITH_IT);
-    await reservations.reviewReservation(created.id, { decision: "approved", feedback: "" });
-    await reservations.reviewReservation(created.id, {
+    await review.reviewReservation(created.id, { decision: "approved", feedback: "" });
+    await review.reviewReservation(created.id, {
       decision: "approved",
       feedback: "Re-confirmed.",
     });

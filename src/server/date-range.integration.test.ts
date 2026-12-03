@@ -5,6 +5,7 @@ import type { EventRequest, NewReservation } from "@/domain/reservation";
 import { getDb } from "./firestore.server";
 import { handleListReservations } from "./reservations-http.server";
 import { ReservationsApi } from "./reservations.server";
+import { ReviewService } from "./review.server";
 import { seedDatabase } from "./seed.server";
 import { clearEmulator } from "./testing/emulator";
 
@@ -27,11 +28,13 @@ const BASE: NewReservation = {
 
 describe("reservation date-range list (#50)", () => {
   let api: ReservationsApi;
+  let review: ReviewService;
 
   beforeEach(async () => {
     await clearEmulator();
     await seedDatabase(getDb(), { reservations: [] });
-    api = new ReservationsApi(getDb(), { reviewer: "Demo Admin" });
+    api = new ReservationsApi(getDb());
+    review = new ReviewService(getDb(), { reviewer: "Demo Admin" });
   });
 
   it("lists every status inside from/to and excludes dates outside", async () => {
@@ -54,7 +57,7 @@ describe("reservation date-range list (#50)", () => {
       startTime: "14:00",
       endTime: "15:00",
     });
-    await api.reviewReservation(midRejected.id, {
+    await review.reviewReservation(midRejected.id, {
       decision: "rejected",
       feedback: "Room unavailable that week.",
     });

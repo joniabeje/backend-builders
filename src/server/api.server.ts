@@ -12,7 +12,7 @@ export function json(data: unknown, status = 200, init: ResponseInit = {}): Resp
   return Response.json(data, { ...init, status });
 }
 
-/** Maps domain errors from ReservationsApi / AuthApi to HTTP responses. */
+/** Maps domain errors from the reservation, review and auth APIs to HTTP responses. */
 export function errorResponse(error: unknown): Response {
   if (error instanceof ReservationValidationError) {
     return json({ error: error.message, issues: error.issues }, 400);

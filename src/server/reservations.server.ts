@@ -1,10 +1,10 @@
-// Firestore-backed reservation and room reads/writes for the HTTP API (#55).
-// Pages still use the in-memory repository until #57 switches them over.
-import type { Firestore, Query } from "firebase-admin/firestore";
+// Reservation booking for GET/POST /api/reservations and GET /api/reservations/:id (#55).
+// Lab 7 split: rooms, the review workflow and analytics now live in rooms.server.ts,
+// review.server.ts and room-usage.server.ts; shared reads are in reservation-store.server.ts.
+import type { Firestore } from "firebase-admin/firestore";
 import { UNVERIFIED_REQUESTER } from "@/data/in-memory-reservation-repository";
 import {
   ReservationConflictError,
-  ReservationNotFoundError,
   ReservationValidationError,
 } from "@/data/reservation-repository";
 import type { EventRequest, NewReservation } from "@/domain/reservation";
@@ -15,147 +15,58 @@ import {
   type ReservationForm,
   type RoomCapacity,
 } from "@/domain/reservation-validation";
-import {
-  CUSTODIAL_PHASES,
-  custodialNotificationDetails,
-  shouldNotifyCustodialOnApprove,
-} from "@/domain/custodial-notification";
-import { itNotificationDetails, shouldNotifyItOnApprove } from "@/domain/it-notification";
 import { withRisk } from "@/domain/risk";
-import {
-  securityNotificationDetails,
-  shouldNotifySecurityOnApprove,
-} from "@/domain/security-notification";
-import { aggregateRoomUsage, type RoomUsageReport } from "@/domain/room-usage";
-import { applyReviewDecision, isReviewDecision, type ReviewInput } from "@/domain/review-decision";
 import { findConflicts, type BookedSlot } from "@/domain/room-availability";
-import { getRoomDisplayName } from "@/lib/rooms";
 import { getDb } from "./firestore.server";
-import { NotificationsApi } from "./notifications.server";
+import { ReservationStore, type ListReservationsFilter } from "./reservation-store.server";
+import { RoomsApi, type RoomRecord } from "./rooms.server";
 import {
   COLLECTIONS,
   RESERVATION_COUNTER_ID,
-  fromReservationDoc,
   toReservationDoc,
-  type HistoryDoc,
   type ReservationCounterDoc,
   type ReservationDoc,
-  type RoomDoc,
 } from "./schema.server";
 
-export type RoomRecord = RoomDoc & { id: string };
-
-/** Filters for `listReservations` (#36 requester, #50 event-date range). */
-export type ListReservationsFilter = {
-  requesterId?: string;
-  /** Inclusive event-date lower bound (`YYYY-MM-DD`). */
-  from?: string;
-  /** Inclusive event-date upper bound (`YYYY-MM-DD`). */
-  to?: string;
-};
-
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-function requireIsoDate(value: string, name: "from" | "to"): string {
-  if (!ISO_DATE.test(value)) {
-    throw new TypeError(`Query parameter "${name}" must be YYYY-MM-DD.`);
-  }
-  return value;
-}
+export type { ListReservationsFilter } from "./reservation-store.server";
 
 export type ReservationsApiOptions = {
-  /** Actor recorded on review until real accounts exist (#14 / #86). */
-  reviewer?: string;
   /** Display name on new requests until sign-in exists (#14). */
   requester?: string;
   now?: () => Date;
-  /** Used to notify IT / custodial / security when an approved request qualifies (#42, #44, #47). */
-  notifications?: NotificationsApi;
 };
 
 const ID_PATTERN = /^REQ-(\d+)$/;
 
 /**
- * Server API for rooms and reservations. Throws the same domain errors the
- * in-memory repository uses so HTTP handlers can map them to status codes.
+ * Create, list and read reservations. Throws the same domain errors the in-memory
+ * repository uses so HTTP handlers can map them to status codes.
  */
 export class ReservationsApi {
   private readonly db: Firestore;
-  private readonly reviewer: string;
+  private readonly store: ReservationStore;
+  private readonly rooms: RoomsApi;
   private readonly requester: string;
   private readonly now: () => Date;
-  private readonly notifications: NotificationsApi;
 
   constructor(
     db: Firestore = getDb(),
-    {
-      reviewer = "Dean's Office",
-      requester = UNVERIFIED_REQUESTER,
-      now = () => new Date(),
-      notifications,
-    }: ReservationsApiOptions = {},
+    { requester = UNVERIFIED_REQUESTER, now = () => new Date() }: ReservationsApiOptions = {},
   ) {
     this.db = db;
-    this.reviewer = reviewer;
+    this.store = new ReservationStore(db);
+    this.rooms = new RoomsApi(db);
     this.requester = requester;
     this.now = now;
-    this.notifications = notifications ?? new NotificationsApi(db, { now });
   }
 
-  async listRooms(): Promise<RoomRecord[]> {
-    const snapshot = await this.db.collection(COLLECTIONS.rooms).get();
-    return snapshot.docs
-      .map((doc) => ({ id: doc.id, ...(doc.data() as RoomDoc) }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }
-
-  /**
-   * All reservations (every status — nothing is hard-deleted), optionally scoped
-   * by `requesterId` (#36) and/or inclusive event-date `from`/`to` (#50). Newest
-   * `submittedAt` first unless a date range is used (then newest event `date` first).
-   * The requesterId filter uses the composite index in firestore.indexes.json.
-   */
+  /** See ReservationStore.list for filter and ordering rules. */
   async listReservations(filter: ListReservationsFilter = {}): Promise<EventRequest[]> {
-    const from = filter.from !== undefined ? requireIsoDate(filter.from, "from") : undefined;
-    const to = filter.to !== undefined ? requireIsoDate(filter.to, "to") : undefined;
-    if (from && to && from > to) {
-      throw new TypeError('Query parameter "from" must be on or before "to".');
-    }
-
-    const collection = this.db.collection(COLLECTIONS.reservations);
-    let snapshot;
-    if (filter.requesterId) {
-      snapshot = await collection
-        .where("requesterId", "==", filter.requesterId)
-        .orderBy("submittedAt", "desc")
-        .get();
-    } else if (from || to) {
-      let query: Query = collection;
-      if (from) query = query.where("date", ">=", from);
-      if (to) query = query.where("date", "<=", to);
-      snapshot = await query.orderBy("date", "desc").get();
-    } else {
-      snapshot = await collection.get();
-    }
-
-    let reservations = await Promise.all(
-      snapshot.docs.map((doc) => this.hydrate(doc.id, doc.data() as ReservationDoc)),
-    );
-    if (filter.requesterId && (from || to)) {
-      reservations = reservations.filter((row) => {
-        if (from && row.date < from) return false;
-        if (to && row.date > to) return false;
-        return true;
-      });
-    }
-    if (filter.requesterId || from || to) return reservations;
-    return reservations.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+    return this.store.list(filter);
   }
 
   async getReservation(id: string): Promise<EventRequest> {
-    const snapshot = await this.db.collection(COLLECTIONS.reservations).doc(id).get();
-    if (!snapshot.exists) throw new ReservationNotFoundError(id);
-    return this.hydrate(id, snapshot.data() as ReservationDoc);
+    return (await this.store.get(id)).reservation;
   }
 
   /**
@@ -170,7 +81,7 @@ export class ReservationsApi {
     input: NewReservation,
     actor?: { id: string; name: string } | null,
   ): Promise<EventRequest> {
-    const rooms = await this.listRooms();
+    const rooms = await this.rooms.listRooms();
     const form = toValidationForm(input);
     const validation = validateReservation(form, toRoomCapacities(rooms), []);
     if (!validation.canSubmit) {
@@ -198,8 +109,8 @@ export class ReservationsApi {
       endTime: input.endTime,
     };
     const counterRef = this.db.collection(COLLECTIONS.counters).doc(RESERVATION_COUNTER_ID);
-    const sameSlotQuery = this.db
-      .collection(COLLECTIONS.reservations)
+    const sameSlotQuery = this.store
+      .collection()
       .where("room", "==", input.room)
       .where("date", "==", input.date);
 
@@ -229,91 +140,9 @@ export class ReservationsApi {
       });
 
       tx.set(counterRef, { lastNumber: nextNumber } satisfies ReservationCounterDoc);
-      tx.set(
-        this.db.collection(COLLECTIONS.reservations).doc(reservation.id),
-        toReservationDoc(reservation, actor?.id ?? null),
-      );
+      tx.set(this.store.ref(reservation.id), toReservationDoc(reservation, actor?.id ?? null));
       return reservation;
     });
-  }
-
-  /** Approve / request changes / reject: updates status and appends history (#85 shape). */
-  async reviewReservation(id: string, input: ReviewInput): Promise<EventRequest> {
-    if (!isReviewDecision(input.decision)) {
-      throw new TypeError(`Invalid review decision: ${String(input.decision)}`);
-    }
-
-    const ref = this.db.collection(COLLECTIONS.reservations).doc(id);
-    const snapshot = await ref.get();
-    if (!snapshot.exists) throw new ReservationNotFoundError(id);
-
-    const existingDoc = snapshot.data() as ReservationDoc;
-    const existing = await this.hydrate(id, existingDoc);
-    const updated = applyReviewDecision(existing, input, this.reviewer, this.now().toISOString());
-    const newEntry = updated.history[updated.history.length - 1];
-    const historyId = String(updated.history.length - 1).padStart(4, "0");
-
-    const batch = this.db.batch();
-    // Keep requesterId so requester=me still finds the row after a review (#36).
-    batch.set(ref, toReservationDoc(updated, existingDoc.requesterId));
-    batch.set(ref.collection(COLLECTIONS.history).doc(historyId), newEntry);
-    await batch.commit();
-
-    if (shouldNotifyItOnApprove(updated, input.decision)) {
-      await this.notifications.notify(
-        "it",
-        updated,
-        itNotificationDetails(updated, getRoomDisplayName(updated.room)),
-      );
-    }
-
-    if (shouldNotifyCustodialOnApprove(updated, input.decision)) {
-      const roomLabel = getRoomDisplayName(updated.room);
-      for (const phase of CUSTODIAL_PHASES) {
-        await this.notifications.notify(
-          "custodial",
-          updated,
-          custodialNotificationDetails(updated, phase, roomLabel),
-          { variant: phase },
-        );
-      }
-    }
-
-    if (shouldNotifySecurityOnApprove(updated, input.decision)) {
-      await this.notifications.notify(
-        "security",
-        updated,
-        securityNotificationDetails(updated, getRoomDisplayName(updated.room)),
-      );
-    }
-
-    return updated;
-  }
-
-  /**
-   * Booking counts and approved hours per room per month, plus status totals,
-   * for an inclusive event-date range (#51). Uses the same from/to rules as list.
-   */
-  async roomUsage(from: string, to: string): Promise<RoomUsageReport> {
-    const [rooms, reservations] = await Promise.all([
-      this.listRooms(),
-      this.listReservations({ from, to }),
-    ]);
-    return aggregateRoomUsage(
-      reservations,
-      { from, to },
-      rooms.map((room) => room.id),
-    );
-  }
-
-  private async hydrate(id: string, doc: ReservationDoc): Promise<EventRequest> {
-    const history = await this.db
-      .collection(COLLECTIONS.reservations)
-      .doc(id)
-      .collection(COLLECTIONS.history)
-      .get();
-    const entries = history.docs.map((entry) => entry.data() as HistoryDoc);
-    return fromReservationDoc(id, doc, entries);
   }
 }
 

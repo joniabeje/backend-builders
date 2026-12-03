@@ -2,7 +2,7 @@
 import { errorResponse, json } from "./api.server";
 import { getAuthApi } from "./auth.server";
 import { readCookie, SESSION_COOKIE } from "./cookies.server";
-import { getReservationsApi } from "./reservations.server";
+import { getRoomUsageApi } from "./room-usage.server";
 
 export async function handleRoomUsage(request: Request): Promise<Response> {
   try {
@@ -13,7 +13,7 @@ export async function handleRoomUsage(request: Request): Promise<Response> {
     if (!from || !to) {
       throw new TypeError('Query parameters "from" and "to" are required (YYYY-MM-DD).');
     }
-    return json(await getReservationsApi().roomUsage(from, to));
+    return json(await getRoomUsageApi().roomUsage(from, to));
   } catch (error) {
     return errorResponse(error);
   }

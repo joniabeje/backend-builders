@@ -6,6 +6,7 @@ import type { NewReservation } from "@/domain/reservation";
 import { getDb } from "./firestore.server";
 import { NotificationsApi } from "./notifications.server";
 import { ReservationsApi } from "./reservations.server";
+import { ReviewService } from "./review.server";
 import { seedDatabase } from "./seed.server";
 import { clearEmulator } from "./testing/emulator";
 
@@ -28,6 +29,7 @@ const BASE: NewReservation = {
 
 describe("security notify on approve (#47, #48, #49)", () => {
   let reservations: ReservationsApi;
+  let review: ReviewService;
   let notifications: NotificationsApi;
 
   beforeEach(async () => {
@@ -37,7 +39,8 @@ describe("security notify on approve (#47, #48, #49)", () => {
       now: () => new Date("2026-11-17T21:00:00.000Z"),
       delivery: { deliver() {} },
     });
-    reservations = new ReservationsApi(getDb(), {
+    reservations = new ReservationsApi(getDb());
+    review = new ReviewService(getDb(), {
       reviewer: "Demo Admin",
       notifications,
     });
@@ -49,7 +52,7 @@ describe("security notify on approve (#47, #48, #49)", () => {
       title: "Guest Panel",
       externalGuests: true,
     });
-    await reservations.reviewReservation(created.id, {
+    await review.reviewReservation(created.id, {
       decision: "approved",
       feedback: "Approved with security note.",
     });
@@ -73,7 +76,7 @@ describe("security notify on approve (#47, #48, #49)", () => {
       endTime: "19:00",
       date: "2026-10-16",
     });
-    await reservations.reviewReservation(created.id, { decision: "approved", feedback: "" });
+    await review.reviewReservation(created.id, { decision: "approved", feedback: "" });
 
     const listed = await notifications.listByService("security");
     assert.equal(listed.length, 1);
@@ -88,7 +91,7 @@ describe("security notify on approve (#47, #48, #49)", () => {
       room: "lkd-aud",
       date: "2026-10-17",
     });
-    await reservations.reviewReservation(created.id, { decision: "approved", feedback: "" });
+    await review.reviewReservation(created.id, { decision: "approved", feedback: "" });
 
     const listed = await notifications.listByService("security");
     assert.equal(listed.length, 1);
@@ -105,7 +108,7 @@ describe("security notify on approve (#47, #48, #49)", () => {
       room: "arch-mp-b",
       date: "2026-10-18",
     });
-    await reservations.reviewReservation(created.id, { decision: "approved", feedback: "" });
+    await review.reviewReservation(created.id, { decision: "approved", feedback: "" });
 
     const listed = await notifications.listByService("security");
     assert.equal(listed.length, 1);
@@ -120,7 +123,7 @@ describe("security notify on approve (#47, #48, #49)", () => {
 
   it("does not notify when non-qualifying or not approved", async () => {
     const plain = await reservations.createReservation(BASE);
-    await reservations.reviewReservation(plain.id, { decision: "approved", feedback: "" });
+    await review.reviewReservation(plain.id, { decision: "approved", feedback: "" });
     assert.equal((await notifications.listByService("security")).length, 0);
 
     const withGuests = await reservations.createReservation({
@@ -129,7 +132,7 @@ describe("security notify on approve (#47, #48, #49)", () => {
       externalGuests: true,
       date: "2026-10-19",
     });
-    await reservations.reviewReservation(withGuests.id, {
+    await review.reviewReservation(withGuests.id, {
       decision: "needs-changes",
       feedback: "Confirm guest list.",
     });
@@ -143,8 +146,8 @@ describe("security notify on approve (#47, #48, #49)", () => {
       externalGuests: true,
       date: "2026-10-20",
     });
-    await reservations.reviewReservation(created.id, { decision: "approved", feedback: "" });
-    await reservations.reviewReservation(created.id, {
+    await review.reviewReservation(created.id, { decision: "approved", feedback: "" });
+    await review.reviewReservation(created.id, {
       decision: "approved",
       feedback: "Re-confirmed.",
     });

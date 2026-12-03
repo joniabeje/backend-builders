@@ -1,13 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { errorResponse, json } from "@/server/api.server";
-import { getReservationsApi } from "@/server/reservations.server";
+import { getRoomsApi } from "@/server/rooms.server";
 
 export const Route = createFileRoute("/api/rooms")({
   server: {
     handlers: {
       GET: async () => {
         try {
-          return json(await getReservationsApi().listRooms());
+          return json(await getRoomsApi().listRooms());
         } catch (error) {
           return errorResponse(error);
         }
