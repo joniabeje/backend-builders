@@ -104,7 +104,7 @@ function RoomsPage() {
 
         <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {ROOMS.map((room) => (
+            {ROOMS.map((room, index) => (
               <article
                 key={room.id}
                 className="group flex flex-col overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm transition-smooth hover:shadow-elegant hover:-translate-y-0.5"
@@ -115,7 +115,10 @@ function RoomsPage() {
                     alt={room.name}
                     width={800}
                     height={600}
-                    loading="lazy"
+                    // First row is above the fold: load it right away; the first card is the LCP image.
+                    loading={index < 3 ? "eager" : "lazy"}
+                    fetchPriority={index === 0 ? "high" : "auto"}
+                    decoding="async"
                     className="h-full w-full object-cover transition-smooth group-hover:scale-[1.03]"
                   />
                   <AvailabilityBadge roomId={room.id} now={now} reservations={reservations} />

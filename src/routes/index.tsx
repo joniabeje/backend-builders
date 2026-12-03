@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { SiteNav } from "@/components/SiteNav";
 import { SiteFooter } from "@/components/SiteFooter";
-import heroImg from "@/assets/hero.jpg";
+import heroImg from "@/assets/hero.webp";
 import {
   CalendarCheck2,
   ShieldCheck,
@@ -30,6 +30,8 @@ function Index() {
             alt="Howard CEA atrium"
             width={1600}
             height={1024}
+            fetchPriority="high"
+            decoding="async"
             className="absolute inset-0 h-full w-full object-cover mix-blend-overlay opacity-40"
           />
           <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-24 md:py-32">
