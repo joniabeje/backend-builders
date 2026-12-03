@@ -1,9 +1,9 @@
-import auditoriumImg from "@/assets/room-auditorium.jpg";
-import conferenceImg from "@/assets/room-conference.jpg";
-import innovationImg from "@/assets/room-innovation.jpg";
-import studioImg from "@/assets/room-studio.jpg";
-import seminarImg from "@/assets/room-seminar.jpg";
-import atriumImg from "@/assets/room-atrium.jpg";
+import auditoriumImg from "@/assets/room-auditorium.webp";
+import conferenceImg from "@/assets/room-conference.webp";
+import innovationImg from "@/assets/room-innovation.webp";
+import studioImg from "@/assets/room-studio.webp";
+import seminarImg from "@/assets/room-seminar.webp";
+import atriumImg from "@/assets/room-atrium.webp";
 
 /** Canonical CEA building labels — one spelling per building. */
 export const BUILDINGS = {
