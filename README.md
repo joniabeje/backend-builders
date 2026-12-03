@@ -1,228 +1,94 @@
-# Backend Builders
+# CEA Reserve
 
-**CEA Event Space Reservation System**
+**Event-space reservations for Howard University's College of Engineering and Architecture.**
 
-## 🚀 Overview
+Students and organizations request a room. The app checks the request as they type, blocks double bookings and recommends rooms that fit. The Dean's Office reviews each request in one place, and approved events automatically notify the IT, custodial and security teams.
 
-Our team, The Backend Builders, built a web-based event reservation and decision support system designed for the College of Engineering and Architecture at Howard University.
+Built by **Backend Builders (Group 2)** for CSCI-492 Senior Project II.
 
-The platform transforms a manual, form-based reservation process into an intelligent system that validates requests in real time, assists users during event planning, and helps administrators efficiently manage approvals and campus resources.
+- **Live app:** https://cea-reserve-480349600071.us-east1.run.app
+- **User guide:** [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)
+- **Architecture and decisions:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 
-## 🔗 Preview
+## Features
 
-Group 2 project link:  
-https://id-preview--4f0e361e-9ccb-4f09-b180-76f38ef45d33.lovable.app/
+| Area         | What it does                                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Requests     | Request form with live validation; required advisor name, email and approval                                     |
+| Availability | Only free rooms are offered; the server refuses a double booking (HTTP 409)                                      |
+| Rooms        | Room catalog with capacity, features and a live "Available now" badge; recommendations ranked by fit             |
+| Risk         | Each request gets a low / medium / high risk score with reasons (attendance, external guests, after-hours, food) |
+| Tracking     | "My Requests" dashboard with status and full history                                                             |
+| Review       | Admin queue to approve, request changes or reject, with required feedback for the last two                       |
+| Services     | Approval notifies IT (AV needs), custodial (food or large events) and security (guests, after-hours, crowds)     |
+| Analytics    | Admin page with bookings and approved hours per room per month                                                   |
+| Access       | Email and password sign-in; roles: student, advisor, admin, facilities                                           |
 
-## ❗ Problem
+## Tech stack
 
-The existing reservation process relies on manual review and coordination across multiple departments. This leads to:
+- **App:** TanStack Start (React 19, TypeScript), Tailwind CSS, shadcn/ui
+- **Server:** Node 22, inside the same TanStack Start app (`src/routes/api`, `src/server`)
+- **Data:** Cloud Firestore through the Firebase Admin SDK (server only; browsers have no database access)
+- **Hosting:** Google Cloud Run
+- **Quality:** Vitest, Firestore emulator integration tests, Playwright, ESLint, Prettier, GitHub Actions
 
-- Delays in event approvals
-- Inefficient communication between offices
-- Risk of missing safety or policy requirements
-- Poor visibility into space usage and demand
+## Getting started
 
-The system collects information but does not assist in decision making.
-
-## 💡 Solution
-
-This project introduces an intelligent reservation system that:
-
-- Validates event details in real time
-- Checks room availability before submission
-- Recommends rooms based on attendance
-- Flags high-risk conditions (large events, outside guests, after hours)
-- Notifies IT, custodial, and security services automatically
-- Provides an admin dashboard for streamlined approvals
-
-## 🧱 Architecture
-
-**Current state.** The app today is a front-end prototype that runs entirely in the browser. Rooms and requests come from static mock data in `src/lib`, and submissions and approvals are kept in page state, so they are lost on refresh. There is no backend API, database, login, or test suite yet. See the [Project Reset Report](docs/project-reset-report.pdf) for the full assessment.
-
-**Target architecture (planned).** The diagram below is the design the backlog delivers. Users sign in, the frontend talks to a reservation API over HTTPS, every rule runs once in a shared domain module on the server, and approvals persist to the database and fan out to the service teams. The red dashed border around the server is the trust boundary.
-
-```mermaid
-flowchart TB
-  subgraph USERS["Users"]
-    direction LR
-    REQ["Requester<br/>student org, faculty, staff"]
-    ADM["Dean's Office admin"]
-  end
-
-  subgraph CLIENT["Client · browser"]
-    FE["Frontend · TanStack Start, React 19, TypeScript<br/>routes: / · /rooms · /reserve · /dashboard · /admin"]
-    QC["Typed API client · react-query<br/>mocks only behind VITE_USE_MOCKS"]
-  end
-
-  subgraph SERVER["Server · Cloudflare Workers or AWS"]
-    AUTH["Authentication and authorization<br/>Howard SSO · roles: student, advisor, admin, facilities"]
-    API["Reservation API<br/>POST · GET · PATCH /reservations<br/>audit log on every admin write"]
-    subgraph DOMAIN["Domain module · single source of truth for the rules"]
-      direction LR
-      VAL["validateReservation"]
-      CONF["detectConflicts"]
-      RISK["computeRisk"]
-      REC["recommendRooms"]
-    end
-    NOTIF["Notification service<br/>email and webhooks on approval"]
-  end
-
-  subgraph DATA["Data"]
-    DB[("Database · Postgres / Supabase / D1<br/>rooms · reservations · users and roles · audit_log")]
-  end
-
-  subgraph TEAMS["Service teams"]
-    FAC["Facilities staff<br/>IT · custodial · security"]
-  end
-
-  subgraph QA["Quality gates · CI on every pull request"]
-    direction LR
-    UNIT["Vitest · domain rules"]
-    E2E["Playwright · reserve → dashboard → admin"]
-    SEC["401 / 403 checks on admin writes"]
-  end
-
-  REQ -->|"submit and track requests"| FE
-  ADM -->|"review, approve, reject"| FE
-  FE --> QC
-  QC -->|"HTTPS · JSON · session cookie"| AUTH
-  AUTH -->|"role checked server-side"| API
-  API --> VAL
-  API --> CONF
-  API --> RISK
-  API --> REC
-  VAL --> DB
-  CONF --> DB
-  RISK --> DB
-  REC --> DB
-  API -->|"on approval or high risk"| NOTIF
-  NOTIF -->|"alerts"| FAC
-  QA -.->|"gates merges to"| SERVER
-
-  classDef user fill:#dce8f2,stroke:#6f95b6,color:#1a2330
-  classDef client fill:#ffffff,stroke:#1a2330,color:#1a2330
-  classDef server fill:#ffffff,stroke:#0b3a5d,color:#1a2330
-  classDef domain fill:#eaeef1,stroke:#0b3a5d,color:#1a2330
-  classDef data fill:#0b3a5d,stroke:#0b3a5d,color:#ffffff
-  classDef qa fill:#f1e9d6,stroke:#b89a5a,color:#1a2330
-  class REQ,ADM,FAC user
-  class FE,QC client
-  class AUTH,API,NOTIF server
-  class VAL,CONF,RISK,REC domain
-  class DB data
-  class UNIT,E2E,SEC qa
-  style USERS fill:#f6f7f5,stroke:#c5ccd3,color:#5d6977
-  style CLIENT fill:#f6f7f5,stroke:#c5ccd3,color:#5d6977
-  style SERVER fill:#f6f7f5,stroke:#b8102b,stroke-dasharray:6 4,color:#5d6977
-  style DOMAIN fill:#ffffff,stroke:#c5ccd3,color:#5d6977
-  style DATA fill:#f6f7f5,stroke:#c5ccd3,color:#5d6977
-  style TEAMS fill:#f6f7f5,stroke:#c5ccd3,color:#5d6977
-  style QA fill:#f6f7f5,stroke:#c5ccd3,color:#5d6977
-```
-
-The same diagram, plus the as-is layered view of the repository, the today-versus-target comparison, and the ticket dependency graph, is in [`docs/system-map.pdf`](docs/system-map.pdf) (generated from [`docs/system-map.html`](docs/system-map.html)).
-
-## ⚙️ Tech Stack
-
-- React + TypeScript
-- Vite
-- npm (the only package manager; `package-lock.json` is the lockfile)
-- Vitest (unit tests) and Playwright (end-to-end tests)
-- Node.js or Flask (backend)
-- AWS (planned deployment)
-- ESLint + Prettier
-
-## 🧭 Key Features
-
-- Interactive event submission with real-time validation
-- Intelligent room recommendation system
-- Conflict detection and scheduling validation
-- Admin dashboard for approval workflow
-- Service coordination (IT, custodial, security)
-- Event status tracking (pending, approved, rejected)
-- Reservation history and analytics
-
-### Risk detection
-
-One rule set in [`src/domain/risk.ts`](src/domain/risk.ts) (`RISK_POLICY`, `computeRisk`) is used by the reserve form and the admin page. The repository computes risk once when a reservation is stored and saves it on the record, so every page shows the same result. When the reservation API (#13) exists, the server will run the same function at submit time.
-
-| Factor              | Rule                                                                                                                             | Points        |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| Elevated attendance | 75 to 149 attendees                                                                                                              | 1             |
-| Large attendance    | 150 or more attendees                                                                                                            | 2             |
-| External guests     | Guests from outside Howard                                                                                                       | 1             |
-| After-hours         | Starts before 08:00 or at/after 18:00, or ends before 08:00 or at/after 20:00. Calculated from the times, never entered by hand. | 1             |
-| Food service        | Food or catering                                                                                                                 | 1             |
-| Security staffing   | External guests with 50 or more attendees                                                                                        | 0 (flag only) |
-
-A score of 0 or 1 is **low**, 2 or 3 is **medium**, and 4 or more is **high**. A high-risk request is marked **requires additional review**. Requests with data that cannot be scored (bad attendance or times) are also marked high and sent to review instead of failing. Every factor carries a reason string, which the admin table displays.
-
-> These thresholds are defaults pending confirmation from the CEA policy owner. They keep the behavior the form and admin page already had. See `DEBT_AND_RISK.md#risk-02` for the fairness concern about these heuristics.
-
-## 📁 Project Structure
-
-```
-src/
-  assets/       # Static assets
-  components/   # Reusable UI components
-  hooks/        # Custom React hooks
-  lib/          # Business logic and utilities
-  routes/       # Application routing
-```
-
-## 🛠️ Setup
+Requirements: Node 22, npm, and Java 21 or newer (for the Firestore emulator).
 
 ```bash
 git clone git@github.com:joniabeje/backend-builders.git
 cd backend-builders
 npm ci
+
+npm run emulators   # terminal 1: local Firestore, no credentials needed
+npm run seed        # terminal 2: rooms, demo requests and one account per role
+npm run dev         # app at http://localhost:8080
 ```
 
-## ▶️ Run Locally
+Demo accounts for local use are listed in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#local-development).
 
-```bash
-npm run dev
+To try the UI without Firestore, run `VITE_USE_MOCKS=true npm run dev`. Data then lives in the browser only.
+
+## Testing
+
+| Command                    | What it runs                                                    |
+| -------------------------- | --------------------------------------------------------------- |
+| `npm test`                 | Unit tests (Vitest)                                             |
+| `npm run test:coverage`    | Unit tests with a coverage report in `coverage/`                |
+| `npm run test:integration` | API, auth and Firestore-rules tests on the emulator             |
+| `npm run test:e2e`         | Playwright smoke tests (`npx playwright install chromium` once) |
+| `npm run typecheck`        | TypeScript                                                      |
+| `npm run lint`             | ESLint                                                          |
+
+CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests with coverage, the build, the integration tests and the Playwright tests on every pull request and on `main`.
+
+## Project structure
+
+```
+src/
+  domain/      business rules shared by browser and server (validation, conflicts, risk, review)
+  data/        reservation repositories and API clients used by the pages
+  server/      server-only code: Firestore access, auth, reservations, notifications
+  routes/      pages (/, /rooms, /reserve, /dashboard, /admin, /login) and api/ endpoints
+  components/  UI components
+  lib/         room catalog and helpers
+e2e/           Playwright tests
+docs/          architecture, OpenAPI spec, user guide, lab write-ups
+scripts/       seed script
 ```
 
-The app runs at http://localhost:8080.
+## Known limitations
 
-## 🧪 Testing
+- No password reset or email verification yet; Howard SSO would replace passwords.
+- Service notifications are recorded and logged, not emailed yet.
+- Open technical debt and risks are tracked in [`DEBT_AND_RISK.md`](DEBT_AND_RISK.md).
 
-| Command                 | What it runs                                                                                             |
-| ----------------------- | -------------------------------------------------------------------------------------------------------- |
-| `npm test`              | Vitest unit tests (`src/**/*.test.ts`), once                                                             |
-| `npm run test:watch`    | Vitest in watch mode                                                                                     |
-| `npm run test:coverage` | Unit tests with a coverage report for `src/domain`, `src/data` and `src/lib`; open `coverage/index.html` |
-| `npm run test:e2e`      | Playwright smoke tests in `e2e/` against a dev server on port 4173                                       |
-| `npm run typecheck`     | `tsc --noEmit`                                                                                           |
-| `npm run lint`          | ESLint and Prettier                                                                                      |
+## Team
 
-Unit tests sit next to the code they test, for example `src/domain/risk.test.ts`. They cover the framework-free rules in `src/domain` and the repository in `src/data`. Vitest reads `vitest.config.ts`, not the Lovable `vite.config.ts`, so the tests don't load the app's build plugins.
-
-Before your first e2e run, download the browser once with `npx playwright install chromium`. Playwright starts its own dev server on port 4173, so a dev server you already have running on 8080 won't get in the way.
-
-**CI** (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`. It has two jobs:
-
-- **verify:** lint, typecheck, unit tests with coverage, then build.
-- **e2e:** the Playwright smoke tests.
-
-If any step fails, the PR check fails. The coverage report is attached to each run, and the Playwright report and traces are attached when e2e fails.
-
-## 👥 Team
-
-- Jonathan Abeje
-- Nathnael Bereketab
-- Giliad Dawite
-- Peter Collins
-
-## 🚧 Status
-
-In development. Core system architecture and frontend structure are in place. Backend integration and advanced features are actively being built.
-
-## 🔮 Future Work
-
-- Authentication system
-- Full backend API integration
-- Database implementation
-- AI-assisted scheduling optimization
-- Deployment to AWS
+| Name               | Role                             |
+| ------------------ | -------------------------------- |
+| Nathnael Bereketab | Scrum Master, Software Developer |
+| Jonathan Abeje     | Software Developer               |
+| Giliad Dawite      | Software Developer               |
+| Peter Collins      | Software Developer               |
